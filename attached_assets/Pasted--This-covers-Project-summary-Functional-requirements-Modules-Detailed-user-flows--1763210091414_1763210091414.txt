@@ -1,0 +1,396 @@
+
+This covers:
+
+* Project summary
+* Functional requirements
+* Modules
+* Detailed user flows
+* Screens
+* API structure
+* Data models
+* AI logic
+* Trigger events
+* Edge cases
+
+
+---
+
+# ✅ **PROJECT DESCRIPTION — AI-Driven MRO Job Allocation System (Hybrid Human + AI)**
+
+## **1. PROJECT OVERVIEW**
+
+Build a web-based application that simulates an AI-powered maintenance job allocation system for Defence MRO operations.
+The app must support **two input modes for job intake**, and use AI to **recommend technicians and hangar slots**, while humans **review and approve** the final assignment.
+
+The system showcases:
+
+* Intelligent job allocation
+* Hangar/slot optimization
+* Parts-aware scheduling
+* Real-time reallocation
+* Performance analytics
+* Natural-language queries
+
+This is not just a chatbot — it is an **operational scheduling app** with AI engine + workflow engine.
+
+---
+
+# ✅ **2. CORE FEATURES**
+
+## **A. JOB INTAKE**
+
+Two ways to load jobs:
+
+1. **Fetch Jobs from SAP**
+
+   * Simulated API call returning mock JSON job list
+2. **Upload Excel File**
+
+   * Parses Excel and loads jobs into the “Jobs Queue”
+
+Jobs include:
+
+* Job ID
+* Job Type
+* Priority
+* Required Skills
+* Required Certifications
+* Estimated Duration
+* Required Parts
+* Required Hangar Slot Type
+* Description
+
+---
+
+## **B. AI PRE-CHECK PROCESS**
+
+For each job:
+
+1. Check **parts availability** (mock data)
+2. Check **hangar slot availability**
+3. Check technician **skill & certification** match
+4. Predict job **duration** (simple ML or rule-based for demo)
+5. Identify if job is ready for assignment or must be flagged
+
+Output:
+
+* READY → Send to AI Recommendation
+* PARTS-AWAITING → Move to Parts Queue
+* SLOT-NOT-AVAILABLE → Move to Slot Queue
+
+---
+
+## **C. AI RECOMMENDATION ENGINE**
+
+For every READY job:
+
+* Rank best technicians
+* Suggest best hangar slot
+* Show explainability reasons:
+
+  * Skill match
+  * Certifications
+  * Proximity/location (mock)
+  * Past performance
+  * Predicted duration
+  * Lowest schedule conflict
+  * Slot availability
+
+Return top 3 recommended options.
+
+---
+
+## **D. HUMAN-IN-THE-LOOP APPROVAL**
+
+Supervisor sees AI recommendation and must:
+
+* APPROVE (assign technician + slot)
+* OVERRIDE (pick different technician)
+* REJECT (send job back for manual review)
+* REQUEST RE-EVALUATION (AI recompute results)
+
+Once approved:
+
+* Technician is assigned
+* Hangar slot reserved
+* Parts reserved
+
+---
+
+## **E. REAL-TIME EVENT ENGINE**
+
+Simulated events that update the schedule:
+
+### 1. **Technician early completion**
+
+* AI detects job finished early
+* Suggests next best job
+* Supervisor approves
+* Technician reassigned
+
+### 2. **Technician delay predicted**
+
+* AI predicts job is running late
+* Suggests actions:
+
+  * Add helper technician
+  * Move next job to someone else
+  * Change hangar slot
+  * Notify supervisor
+
+### 3. **Parts arrival**
+
+* Job moves from Parts Queue → READY Queue
+* Run AI recommendation
+
+### 4. **Hangar slot opens early**
+
+* AI finds waiting job and reassigns
+
+---
+
+## **F. DASHBOARD & ANALYTICS**
+
+User can view:
+
+* Jobs list
+* Jobs completed
+* Jobs on hold
+* Jobs waiting for parts
+* Hangar slot utilization
+* Technician performance
+* Early completions
+* Shift utilization
+
+Also support **natural language queries**:
+
+* “Show last week jobs”
+* “Show jobs completed on time”
+* “Show technicians who finish early”
+* “Show jobs waiting for parts”
+* “Show slot usage last 7 days”
+
+Results displayed as:
+
+* Tables
+* Charts
+* Heatmaps
+
+---
+
+# ✅ **3. USER ROLES**
+
+1. **Supervisor / Dispatcher**
+
+   * reviews AI suggestions
+   * approves assignments
+   * handles exceptions
+
+2. **Technician (for simulation only)**
+
+   * completes job
+   * triggers early/late events
+
+3. **Parts Manager**
+
+   * sees parts-awaiting jobs
+   * marks parts as available
+
+---
+
+# ✅ **4. SCREEN FLOW / USER JOURNEY**
+
+### **Screen 1 — Dashboard**
+
+Buttons:
+
+* **Fetch Jobs from SAP**
+* **Upload Excel Jobs**
+* Tabs:
+
+  * Jobs Queue
+  * Parts-Awaiting Queue
+  * Slot-Awaiting Queue
+  * Assigned Jobs
+  * Completed Jobs
+  * Analytics
+  * Chat/Query
+
+---
+
+### **Screen 2 — Job Queue**
+
+User sees:
+
+* All imported jobs
+* Status icons (ready, parts-missing, slot-full)
+
+**Action:** Click a job → open AI Recommendation Panel
+
+---
+
+### **Screen 3 — AI Recommendation Panel**
+
+Shows:
+
+* Top 3 technician suggestions
+* Best hangar slot
+* Explanation
+* Predicted duration
+* Resource schedule impact
+* Score %
+
+**Supervisor chooses:**
+
+* Approve
+* Override
+* Recompute
+* Reject
+
+---
+
+### **Screen 4 — Real-Time Events Popup**
+
+Triggered by:
+
+* Early completion
+* Delay prediction
+* Parts arrival
+* Slot opening
+
+Panel shows AI proposal → supervisor approves.
+
+---
+
+### **Screen 5 — Analytics**
+
+Charts:
+
+* Jobs last week
+* Early/On-time/Late jobs
+* Technicians performance ranking
+* Jobs waiting for parts
+* Utilization heatmap
+* Slot demand vs capacity
+* AI vs manual allocation impact
+
+Includes text AI query box:
+“Show me delayed jobs last week”
+
+---
+
+# ✅ **5. TECH DATA STRUCTURE (SUGGESTED MODELS)**
+
+### **Jobs Table**
+
+```
+job_id  
+job_type  
+priority  
+required_skills[]  
+required_certifications[]  
+estimated_duration  
+required_parts[]  
+required_slot_type  
+status (READY / PARTS_AWAITING / SLOT_AWAITING / ASSIGNED / COMPLETED)
+assigned_tech  
+assigned_slot  
+completed_time  
+created_time  
+```
+
+### **Technician Table**
+
+```
+tech_id  
+name  
+skills[]  
+certifications[]  
+shift_start  
+shift_end  
+current_status (busy/free)  
+current_job_id  
+performance (on_time %, avg duration deviation)
+```
+
+### **Parts Table**
+
+```
+part_id  
+stock  
+location  
+eta  
+```
+
+### **Hangar Slot Table**
+
+```
+slot_id  
+slot_type  
+is_occupied  
+current_job  
+```
+
+---
+
+# ✅ **6. API STRUCTURE (SIMPLIFIED)**
+
+### /api/jobs/fetchSAP
+
+Returns mock SAP job list
+
+### /api/jobs/upload
+
+Parse excel
+
+### /api/jobs/recommend/:jobId
+
+Returns top 3 recommendations
+
+### /api/jobs/assign
+
+Assign technician + slot
+
+### /api/jobs/updateStatus
+
+Update job progress
+
+### /api/analytics/query
+
+Perform natural-language analytics query
+
+---
+
+# ✅ **7. AI LOGIC (FOR AGENT TO BUILD)**
+
+### **Suitability Score =**
+
+Skill Match
+
+* Certification Match
+* Recency
+* Predicted Duration Fit
+* Shift Availability
+* Travel Distance
+* Slot Availability
+* Parts Availability
+* Technician History (on-time %)
+
+### **Recommendation Output**
+
+top3 = sorted technicians by score
+
+---
+
+# ✅ **8. EDGE CASES**
+
+* Parts not available
+* No technician matches skill
+* Slot fully occupied
+* Delay event cascades to future jobs
+* Technician unavailable mid-day (sick/leave)
+* Human overdue a job
+* Job requires 2 technicians (optional)
+
+---
+
