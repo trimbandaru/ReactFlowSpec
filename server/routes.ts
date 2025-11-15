@@ -3,6 +3,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { z } from "zod";
 import { insertJobSchema } from "@shared/schema";
+import { generateRecommendation, assignJob, runPreCheck } from "./aiEngine";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // ===== JOB ROUTES =====
@@ -296,6 +297,95 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(updatedSlot);
     } catch (error) {
       res.status(500).json({ error: "Failed to update slot" });
+    }
+  });
+
+  // ===== AI RECOMMENDATION ROUTES =====
+  
+  // Get AI recommendation for a job
+  app.get("/api/ai/recommend/:jobId", async (req, res) => {
+    try {
+      const { jobId } = req.params;
+      const recommendation = await generateRecommendation(jobId);
+      
+      if (!recommendation) {
+        return res.status(404).json({ error: "Job not found" });
+      }
+      
+      res.json(recommendation);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to generate recommendation" });
+    }
+  });
+
+  // Pre-check job status (parts, slots)
+  app.post("/api/ai/precheck/:jobId", async (req, res) => {
+    try {
+      const { jobId } = req.params;
+      const job = await storage.getJobByJobId(jobId);
+      
+      if (!job) {
+        return res.status(404).json({ error: "Job not found" });
+      }
+      
+      const result = await runPreCheck(job);
+      res.json(result);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to run pre-check" });
+    }
+  });
+
+  // Assign job to technician and slot
+  app.post("/api/ai/assign", async (req, res) => {
+    try {
+      const { jobId, technicianId, slotId } = req.body;
+      
+      if (!jobId || !technicianId || !slotId) {
+        return res.status(400).json({
+          error: "Missing required fields: jobId, technicianId, slotId",
+        });
+      }
+      
+      const result = await assignJob(jobId, technicianId, slotId);
+      
+      if (!result.success) {
+        return res.status(400).json({ error: result.message });
+      }
+      
+      res.json(result);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to assign job" });
+    }
+  });
+
+  // Bulk assign jobs
+  app.post("/api/ai/assign-bulk", async (req, res) => {
+    try {
+      const { assignments } = req.body as {
+        assignments: Array<{ jobId: string; technicianId: string; slotId: string }>;
+      };
+      
+      if (!assignments || !Array.isArray(assignments)) {
+        return res.status(400).json({ error: "Invalid assignments data" });
+      }
+      
+      const results = await Promise.all(
+        assignments.map(async ({ jobId, technicianId, slotId }) => {
+          const result = await assignJob(jobId, technicianId, slotId);
+          return { jobId, ...result };
+        })
+      );
+      
+      const successes = results.filter((r) => r.success);
+      const failures = results.filter((r) => !r.success);
+      
+      res.json({
+        success: failures.length === 0,
+        message: `Assigned ${successes.length} jobs, ${failures.length} failed`,
+        results,
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to process bulk assignment" });
     }
   });
 
