@@ -1,61 +1,38 @@
 import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Search, Sparkles } from "lucide-react";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Search, Sparkles, Loader2 } from "lucide-react";
+import { apiRequest } from "@/lib/queryClient";
 
 export default function AIQuery() {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<any>(null);
+  const [result, setResult] = useState<{ answer: string; data: any } | null>(null);
 
-  //todo: remove mock functionality
+  const queryMutation = useMutation({
+    mutationFn: async (q: string) => {
+      const res = await apiRequest('POST', '/api/query', { query: q });
+      return await res.json();
+    },
+    onSuccess: (data) => {
+      setResult(data);
+    },
+  });
+
   const handleSearch = () => {
-    console.log('Searching for:', query);
-    
-    setResults({
-      type: "jobs",
-      title: query || "Recent jobs",
-      data: [
-        {
-          jobId: "MRO-2024-001",
-          type: "Engine Overhaul",
-          status: "Ready",
-          priority: "Critical",
-          duration: "8h",
-        },
-        {
-          jobId: "MRO-2024-003",
-          type: "Landing Gear",
-          status: "Assigned",
-          priority: "Medium",
-          duration: "3h",
-        },
-        {
-          jobId: "MRO-2024-005",
-          type: "Cabin Pressure",
-          status: "Completed",
-          priority: "Medium",
-          duration: "1.5h",
-        },
-      ],
-    });
+    if (query.trim()) {
+      queryMutation.mutate(query);
+    }
   };
 
-  //todo: remove mock functionality
   const suggestedQueries = [
-    "Show jobs completed on time last week",
-    "Show technicians who finish early",
-    "Show jobs waiting for parts",
-    "Show slot usage last 7 days",
+    "How many jobs are in the system?",
+    "Show available technicians",
+    "Show available slots",
     "Show critical priority jobs",
+    "Which parts are out of stock?",
+    "Who is the best performing technician?",
   ];
 
   return (
@@ -76,10 +53,19 @@ export default function AIQuery() {
               onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
               className="pl-10"
               data-testid="input-ai-query"
+              disabled={queryMutation.isPending}
             />
           </div>
-          <Button onClick={handleSearch} data-testid="button-search">
-            <Sparkles className="h-4 w-4 mr-2" />
+          <Button 
+            onClick={handleSearch} 
+            data-testid="button-search"
+            disabled={queryMutation.isPending}
+          >
+            {queryMutation.isPending ? (
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+            ) : (
+              <Sparkles className="h-4 w-4 mr-2" />
+            )}
             Ask AI
           </Button>
         </div>
@@ -95,9 +81,10 @@ export default function AIQuery() {
               size="sm"
               onClick={() => {
                 setQuery(q);
-                setTimeout(handleSearch, 100);
+                queryMutation.mutate(q);
               }}
               data-testid={`button-suggestion-${q.split(' ').slice(0, 2).join('-').toLowerCase()}`}
+              disabled={queryMutation.isPending}
             >
               {q}
             </Button>
@@ -105,31 +92,23 @@ export default function AIQuery() {
         </div>
       </div>
 
-      {results && (
+      {result && (
         <Card className="p-6">
-          <h3 className="text-lg font-semibold mb-4">{results.title}</h3>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Job ID</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Priority</TableHead>
-                <TableHead>Duration</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {results.data.map((row: any) => (
-                <TableRow key={row.jobId}>
-                  <TableCell className="font-mono">{row.jobId}</TableCell>
-                  <TableCell>{row.type}</TableCell>
-                  <TableCell>{row.status}</TableCell>
-                  <TableCell>{row.priority}</TableCell>
-                  <TableCell>{row.duration}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <h3 className="text-lg font-semibold mb-4">Answer</h3>
+          <p className="text-base mb-4">{result.answer}</p>
+          
+          {result.data && Array.isArray(result.data) && result.data.length > 0 && (
+            <div className="mt-4">
+              <h4 className="text-sm font-medium mb-2">Details</h4>
+              <div className="space-y-2">
+                {result.data.map((item: any, idx: number) => (
+                  <div key={idx} className="text-sm p-2 border rounded">
+                    {item.name || item.jobId || item.slotId || JSON.stringify(item)}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </Card>
       )}
     </div>

@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { StatsCard } from "@/components/StatsCard";
 import { TechnicianCard } from "@/components/TechnicianCard";
@@ -6,6 +7,7 @@ import {
   TrendingUp,
   Clock,
   AlertCircle,
+  Loader2,
 } from "lucide-react";
 import {
   BarChart,
@@ -18,37 +20,47 @@ import {
   PieChart,
   Pie,
   Cell,
-  LineChart,
-  Line,
 } from "recharts";
-import { mockTechnicians } from "@/lib/mockData";
 
 export default function Analytics() {
-  //todo: remove mock functionality
-  const jobCompletionData = [
-    { name: "Mon", onTime: 12, early: 5, late: 2 },
-    { name: "Tue", onTime: 15, early: 7, late: 1 },
-    { name: "Wed", onTime: 11, early: 4, late: 3 },
-    { name: "Thu", onTime: 14, early: 6, late: 2 },
-    { name: "Fri", onTime: 13, early: 8, late: 1 },
-  ];
+  const { data: jobStats, isLoading: isLoadingJobs } = useQuery<any>({
+    queryKey: ['/api/analytics/jobs'],
+  });
 
-  //todo: remove mock functionality
-  const slotUtilizationData = [
-    { name: "Heavy", value: 75 },
-    { name: "Medium", value: 60 },
-    { name: "Light", value: 85 },
-  ];
+  const { data: techStats, isLoading: isLoadingTechs } = useQuery<any>({
+    queryKey: ['/api/analytics/technicians'],
+  });
 
-  //todo: remove mock functionality
-  const performanceTrendData = [
-    { week: "W1", efficiency: 82 },
-    { week: "W2", efficiency: 85 },
-    { week: "W3", efficiency: 88 },
-    { week: "W4", efficiency: 91 },
-  ];
+  const { data: slotStats, isLoading: isLoadingSlots } = useQuery<any>({
+    queryKey: ['/api/analytics/slots'],
+  });
 
-  const COLORS = ["hsl(var(--chart-1))", "hsl(var(--chart-2))", "hsl(var(--chart-3))"];
+  const isLoading = isLoadingJobs || isLoadingTechs || isLoadingSlots;
+
+  const statusData = jobStats ? [
+    { name: "Ready", value: jobStats.byStatus.ready },
+    { name: "Assigned", value: jobStats.byStatus.assigned },
+    { name: "Parts Awaiting", value: jobStats.byStatus.partsAwaiting },
+    { name: "Slot Awaiting", value: jobStats.byStatus.slotAwaiting },
+    { name: "Completed", value: jobStats.byStatus.completed },
+  ] : [];
+
+  const priorityData = jobStats ? [
+    { name: "Critical", value: jobStats.byPriority.critical },
+    { name: "High", value: jobStats.byPriority.high },
+    { name: "Medium", value: jobStats.byPriority.medium },
+    { name: "Low", value: jobStats.byPriority.low },
+  ] : [];
+
+  const COLORS = ["hsl(var(--chart-1))", "hsl(var(--chart-2))", "hsl(var(--chart-3))", "hsl(var(--chart-4))", "hsl(var(--chart-5))"];
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center h-96">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -59,62 +71,47 @@ export default function Analytics() {
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <StatsCard
-          title="Avg Completion Time"
-          value="4.2h"
+          title="Total Jobs"
+          value={jobStats?.total || 0}
           icon={Clock}
-          trend={{ value: -8, isPositive: true }}
+          subtitle={`${jobStats?.avgDuration || 0} min avg`}
         />
         <StatsCard
           title="On-Time Rate"
-          value="92%"
+          value={`${techStats?.summary?.avgOnTimePercentage || 0}%`}
           icon={CheckCircle}
-          trend={{ value: 5, isPositive: true }}
+          subtitle="Team average"
         />
         <StatsCard
           title="Slot Utilization"
-          value="78%"
+          value={`${slotStats?.utilizationRate || 0}%`}
           icon={TrendingUp}
-          subtitle="Last 7 days"
+          subtitle={`${slotStats?.occupied || 0}/${slotStats?.total || 0} occupied`}
         />
         <StatsCard
-          title="AI Accuracy"
-          value="94%"
+          title="Available Techs"
+          value={techStats?.summary?.available || 0}
           icon={AlertCircle}
-          trend={{ value: 3, isPositive: true }}
+          subtitle={`${techStats?.summary?.total || 0} total`}
         />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="p-6">
-          <h3 className="text-lg font-semibold mb-4">Job Completion Status</h3>
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={jobCompletionData}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="name" />
-              <YAxis />
-              <Tooltip />
-              <Bar dataKey="early" stackId="a" fill="hsl(var(--chart-3))" name="Early" />
-              <Bar dataKey="onTime" stackId="a" fill="hsl(var(--chart-1))" name="On Time" />
-              <Bar dataKey="late" stackId="a" fill="hsl(var(--chart-5))" name="Late" />
-            </BarChart>
-          </ResponsiveContainer>
-        </Card>
-
-        <Card className="p-6">
-          <h3 className="text-lg font-semibold mb-4">Slot Utilization</h3>
+          <h3 className="text-lg font-semibold mb-4">Jobs by Status</h3>
           <ResponsiveContainer width="100%" height={300}>
             <PieChart>
               <Pie
-                data={slotUtilizationData}
+                data={statusData}
                 cx="50%"
                 cy="50%"
                 labelLine={false}
-                label={(entry) => `${entry.name}: ${entry.value}%`}
+                label={(entry) => `${entry.name}: ${entry.value}`}
                 outerRadius={80}
                 fill="#8884d8"
                 dataKey="value"
               >
-                {slotUtilizationData.map((entry, index) => (
+                {statusData.map((entry, index) => (
                   <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                 ))}
               </Pie>
@@ -122,37 +119,53 @@ export default function Analytics() {
             </PieChart>
           </ResponsiveContainer>
         </Card>
+
+        <Card className="p-6">
+          <h3 className="text-lg font-semibold mb-4">Jobs by Priority</h3>
+          <ResponsiveContainer width="100%" height={300}>
+            <BarChart data={priorityData}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="name" />
+              <YAxis />
+              <Tooltip />
+              <Bar dataKey="value" fill="hsl(var(--chart-1))" />
+            </BarChart>
+          </ResponsiveContainer>
+        </Card>
       </div>
 
-      <Card className="p-6">
-        <h3 className="text-lg font-semibold mb-4">Performance Trend</h3>
-        <ResponsiveContainer width="100%" height={250}>
-          <LineChart data={performanceTrendData}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="week" />
-            <YAxis />
-            <Tooltip />
-            <Line
-              type="monotone"
-              dataKey="efficiency"
-              stroke="hsl(var(--primary))"
-              strokeWidth={2}
-              name="Efficiency %"
-            />
-          </LineChart>
-        </ResponsiveContainer>
-      </Card>
-
-      <Card className="p-6">
-        <h3 className="text-lg font-semibold mb-4">Top Performing Technicians</h3>
-        <div className="space-y-3">
-          {mockTechnicians
-            .sort((a, b) => b.onTimePercentage - a.onTimePercentage)
-            .map((tech) => (
-              <TechnicianCard key={tech.id} technician={tech} />
+      <div>
+        <h3 className="text-lg font-semibold mb-4">Top Technicians</h3>
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {techStats?.technicians
+            ?.sort((a: any, b: any) => b.onTimePercentage - a.onTimePercentage)
+            .slice(0, 6)
+            .map((tech: any) => (
+              <TechnicianCard
+                key={tech.id}
+                technician={{
+                  id: tech.id,
+                  techId: tech.techId,
+                  name: tech.name,
+                  skills: [],
+                  certifications: [],
+                  shiftStart: "08:00",
+                  shiftEnd: "16:00",
+                  currentStatus: tech.status,
+                  currentJobId: null,
+                  onTimePercentage: tech.onTimePercentage,
+                  avgDurationDeviation: tech.avgDurationDeviation,
+                }}
+                score={tech.onTimePercentage}
+                reasons={[
+                  `${tech.skillCount} skills`,
+                  `${tech.certificationCount} certifications`,
+                  `${tech.onTimePercentage}% on-time rate`,
+                ]}
+              />
             ))}
         </div>
-      </Card>
+      </div>
     </div>
   );
 }

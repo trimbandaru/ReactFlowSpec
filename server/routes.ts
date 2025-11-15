@@ -394,6 +394,253 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // ===== ANALYTICS ROUTES =====
+  
+  // Get job statistics
+  app.get("/api/analytics/jobs", async (req, res) => {
+    try {
+      const allJobs = await storage.getAllJobs();
+      
+      const stats = {
+        total: allJobs.length,
+        byStatus: {
+          ready: allJobs.filter(j => j.status === "READY").length,
+          assigned: allJobs.filter(j => j.status === "ASSIGNED").length,
+          partsAwaiting: allJobs.filter(j => j.status === "PARTS_AWAITING").length,
+          slotAwaiting: allJobs.filter(j => j.status === "SLOT_AWAITING").length,
+          completed: allJobs.filter(j => j.status === "COMPLETED").length,
+        },
+        byPriority: {
+          critical: allJobs.filter(j => j.priority === "CRITICAL").length,
+          high: allJobs.filter(j => j.priority === "HIGH").length,
+          medium: allJobs.filter(j => j.priority === "MEDIUM").length,
+          low: allJobs.filter(j => j.priority === "LOW").length,
+        },
+        avgDuration: Math.round(
+          allJobs.reduce((sum, j) => sum + j.estimatedDuration, 0) / allJobs.length
+        ),
+      };
+      
+      res.json(stats);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch job statistics" });
+    }
+  });
+
+  // Get technician performance
+  app.get("/api/analytics/technicians", async (req, res) => {
+    try {
+      const allTechs = await storage.getAllTechnicians();
+      
+      const stats = allTechs.map(tech => ({
+        id: tech.id,
+        techId: tech.techId,
+        name: tech.name,
+        status: tech.currentStatus,
+        onTimePercentage: tech.onTimePercentage,
+        avgDurationDeviation: tech.avgDurationDeviation,
+        skillCount: tech.skills.length,
+        certificationCount: tech.certifications.length,
+      }));
+      
+      res.json({
+        technicians: stats,
+        summary: {
+          total: allTechs.length,
+          available: allTechs.filter(t => t.currentStatus === "free").length,
+          busy: allTechs.filter(t => t.currentStatus === "busy").length,
+          avgOnTimePercentage: Math.round(
+            allTechs.reduce((sum, t) => sum + t.onTimePercentage, 0) / allTechs.length
+          ),
+        },
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch technician statistics" });
+    }
+  });
+
+  // Get slot utilization
+  app.get("/api/analytics/slots", async (req, res) => {
+    try {
+      const allSlots = await storage.getAllHangarSlots();
+      
+      const stats = {
+        total: allSlots.length,
+        occupied: allSlots.filter(s => s.isOccupied).length,
+        available: allSlots.filter(s => !s.isOccupied).length,
+        byType: {
+          heavy: {
+            total: allSlots.filter(s => s.slotType === "Heavy Maintenance").length,
+            occupied: allSlots.filter(s => s.slotType === "Heavy Maintenance" && s.isOccupied).length,
+          },
+          medium: {
+            total: allSlots.filter(s => s.slotType === "Medium Maintenance").length,
+            occupied: allSlots.filter(s => s.slotType === "Medium Maintenance" && s.isOccupied).length,
+          },
+          light: {
+            total: allSlots.filter(s => s.slotType === "Light Maintenance").length,
+            occupied: allSlots.filter(s => s.slotType === "Light Maintenance" && s.isOccupied).length,
+          },
+        },
+        utilizationRate: Math.round(
+          (allSlots.filter(s => s.isOccupied).length / allSlots.length) * 100
+        ),
+      };
+      
+      res.json(stats);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch slot statistics" });
+    }
+  });
+
+  // ===== EVENTS SIMULATION ROUTES =====
+  
+  // Simulate random events
+  app.post("/api/events/simulate", async (req, res) => {
+    try {
+      const events = [];
+      
+      // Randomly generate events
+      const eventTypes = ["PART_ARRIVAL", "SLOT_OPENING", "EARLY_COMPLETION", "DELAY_PREDICTION"];
+      const randomEvent = eventTypes[Math.floor(Math.random() * eventTypes.length)];
+      
+      if (randomEvent === "PART_ARRIVAL") {
+        const parts = await storage.getAllParts();
+        const outOfStockParts = parts.filter(p => p.stock === 0);
+        
+        if (outOfStockParts.length > 0) {
+          const randomPart = outOfStockParts[Math.floor(Math.random() * outOfStockParts.length)];
+          await storage.updatePart(randomPart.id, { stock: 3, eta: null });
+          
+          events.push({
+            type: "PART_ARRIVAL",
+            message: `Part ${randomPart.partId} arrived in stock`,
+            timestamp: new Date(),
+            data: randomPart,
+          });
+        }
+      } else if (randomEvent === "SLOT_OPENING") {
+        const occupiedSlots = (await storage.getAllHangarSlots()).filter(s => s.isOccupied);
+        
+        if (occupiedSlots.length > 0) {
+          const randomSlot = occupiedSlots[Math.floor(Math.random() * occupiedSlots.length)];
+          await storage.updateHangarSlot(randomSlot.id, { isOccupied: false, currentJobId: null });
+          
+          events.push({
+            type: "SLOT_OPENING",
+            message: `Slot ${randomSlot.slotId} is now available`,
+            timestamp: new Date(),
+            data: randomSlot,
+          });
+        }
+      } else if (randomEvent === "EARLY_COMPLETION") {
+        const assignedJobs = await storage.getJobsByStatus("ASSIGNED");
+        
+        if (assignedJobs.length > 0) {
+          const randomJob = assignedJobs[Math.floor(Math.random() * assignedJobs.length)];
+          
+          events.push({
+            type: "EARLY_COMPLETION",
+            message: `Job ${randomJob.jobId} completed ahead of schedule`,
+            timestamp: new Date(),
+            data: randomJob,
+          });
+        }
+      } else if (randomEvent === "DELAY_PREDICTION") {
+        const assignedJobs = await storage.getJobsByStatus("ASSIGNED");
+        
+        if (assignedJobs.length > 0) {
+          const randomJob = assignedJobs[Math.floor(Math.random() * assignedJobs.length)];
+          const delayMinutes = Math.floor(Math.random() * 60) + 30;
+          
+          events.push({
+            type: "DELAY_PREDICTION",
+            message: `Job ${randomJob.jobId} predicted to be delayed by ${delayMinutes} minutes`,
+            timestamp: new Date(),
+            data: { ...randomJob, predictedDelay: delayMinutes },
+          });
+        }
+      }
+      
+      res.json({ events });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to simulate events" });
+    }
+  });
+
+  // ===== NATURAL LANGUAGE QUERY ROUTES =====
+  
+  // Process natural language query
+  app.post("/api/query", async (req, res) => {
+    try {
+      const { query } = req.body;
+      
+      if (!query || typeof query !== "string") {
+        return res.status(400).json({ error: "Query is required" });
+      }
+      
+      const lowerQuery = query.toLowerCase();
+      let result: any = null;
+      
+      // Pattern matching for common queries
+      if (lowerQuery.includes("how many") && lowerQuery.includes("job")) {
+        const jobs = await storage.getAllJobs();
+        result = {
+          answer: `There are ${jobs.length} total jobs in the system.`,
+          data: { totalJobs: jobs.length },
+        };
+      } else if (lowerQuery.includes("available") && lowerQuery.includes("technician")) {
+        const techs = await storage.getAvailableTechnicians();
+        result = {
+          answer: `There are ${techs.length} available technicians: ${techs.map(t => t.name).join(", ")}`,
+          data: techs,
+        };
+      } else if (lowerQuery.includes("slot") && lowerQuery.includes("available")) {
+        const slots = await storage.getAvailableSlots();
+        result = {
+          answer: `There are ${slots.length} available hangar slots: ${slots.map(s => s.slotId).join(", ")}`,
+          data: slots,
+        };
+      } else if (lowerQuery.includes("critical") || lowerQuery.includes("urgent")) {
+        const jobs = await storage.getAllJobs();
+        const criticalJobs = jobs.filter(j => j.priority === "CRITICAL" || j.priority === "HIGH");
+        result = {
+          answer: `There are ${criticalJobs.length} high-priority jobs requiring attention.`,
+          data: criticalJobs,
+        };
+      } else if (lowerQuery.includes("ready") && lowerQuery.includes("assign")) {
+        const readyJobs = await storage.getJobsByStatus("READY");
+        result = {
+          answer: `There are ${readyJobs.length} jobs ready to be assigned.`,
+          data: readyJobs,
+        };
+      } else if (lowerQuery.includes("best") && lowerQuery.includes("tech")) {
+        const techs = await storage.getAllTechnicians();
+        const bestTech = techs.sort((a, b) => b.onTimePercentage - a.onTimePercentage)[0];
+        result = {
+          answer: `The best performing technician is ${bestTech.name} with a ${bestTech.onTimePercentage}% on-time completion rate.`,
+          data: bestTech,
+        };
+      } else if (lowerQuery.includes("part") && lowerQuery.includes("stock")) {
+        const parts = await storage.getAllParts();
+        const outOfStock = parts.filter(p => p.stock === 0);
+        result = {
+          answer: `${outOfStock.length} parts are out of stock: ${outOfStock.map(p => p.partId).join(", ")}`,
+          data: outOfStock,
+        };
+      } else {
+        result = {
+          answer: "I'm not sure how to answer that. Try asking about available technicians, slots, job counts, or critical priorities.",
+          data: null,
+        };
+      }
+      
+      res.json(result);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to process query" });
+    }
+  });
+
   // ===== FILE UPLOAD ROUTES =====
   
   // Upload Excel file with jobs

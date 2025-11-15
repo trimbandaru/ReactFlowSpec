@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -13,21 +14,55 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Clock, CheckCircle, AlertCircle, User, Wrench, Sparkles } from "lucide-react";
-import { mockJobs, mockTechnicians } from "@/lib/mockData";
+import { Clock, CheckCircle, AlertCircle, User, Wrench, Sparkles, Loader2 } from "lucide-react";
 import type { Job } from "@shared/schema";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 export default function JobQueue() {
   const [selectedJobIds, setSelectedJobIds] = useState<Set<string>>(new Set());
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [showRecommendation, setShowRecommendation] = useState(false);
+  const { toast } = useToast();
 
-  //todo: remove mock functionality
-  const readyJobs = mockJobs.filter((j) => j.status === "READY");
-  const partsAwaitingJobs = mockJobs.filter((j) => j.status === "PARTS_AWAITING");
-  const slotAwaitingJobs = mockJobs.filter((j) => j.status === "SLOT_AWAITING");
-  const assignedJobs = mockJobs.filter((j) => j.status === "ASSIGNED" || j.status === "IN_PROGRESS");
-  const completedJobs = mockJobs.filter((j) => j.status === "COMPLETED");
+  const { data: jobs = [], isLoading: isLoadingJobs } = useQuery<Job[]>({
+    queryKey: ['/api/jobs'],
+  });
+
+  const { data: recommendation, isLoading: isLoadingRecommendation } = useQuery({
+    queryKey: ['/api/ai/recommend', selectedJobId],
+    enabled: !!selectedJobId && showRecommendation,
+  });
+
+  const bulkAssignMutation = useMutation({
+    mutationFn: async (assignments: Array<{ jobId: string; technicianId: string; slotId: string }>) => {
+      const res = await apiRequest('POST', '/api/ai/assign-bulk', { assignments });
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/jobs'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/technicians'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/slots'] });
+      toast({
+        title: "Jobs Assigned",
+        description: "Selected jobs have been assigned successfully",
+      });
+      setSelectedJobIds(new Set());
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to assign jobs",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const readyJobs = jobs.filter((j) => j.status === "READY");
+  const partsAwaitingJobs = jobs.filter((j) => j.status === "PARTS_AWAITING");
+  const slotAwaitingJobs = jobs.filter((j) => j.status === "SLOT_AWAITING");
+  const assignedJobs = jobs.filter((j) => j.status === "ASSIGNED");
+  const completedJobs = jobs.filter((j) => j.status === "COMPLETED");
 
   const handleSelectJob = (jobId: string, checked: boolean) => {
     const newSelected = new Set(selectedJobIds);
@@ -51,9 +86,28 @@ export default function JobQueue() {
     setSelectedJobIds(newSelected);
   };
 
-  const handleBulkApprove = () => {
-    console.log('Bulk approving jobs:', Array.from(selectedJobIds));
-    setSelectedJobIds(new Set());
+  const handleBulkApprove = async () => {
+    const selectedJobs = jobs.filter((j) => selectedJobIds.has(j.id));
+    
+    const assignments = await Promise.all(
+      selectedJobs.map(async (job) => {
+        const rec = await fetch(`/api/ai/recommend/${job.jobId}`).then(r => r.json());
+        if (rec.recommendations && rec.recommendations.length > 0 && rec.slotRecommendation) {
+          return {
+            jobId: job.jobId,
+            technicianId: rec.recommendations[0].technician.id,
+            slotId: rec.slotRecommendation.slot.id,
+          };
+        }
+        return null;
+      })
+    );
+    
+    const validAssignments = assignments.filter(Boolean) as Array<{ jobId: string; technicianId: string; slotId: string }>;
+    
+    if (validAssignments.length > 0) {
+      bulkAssignMutation.mutate(validAssignments);
+    }
   };
 
   const handleViewRecommendation = (jobId: string) => {
@@ -61,47 +115,7 @@ export default function JobQueue() {
     setShowRecommendation(true);
   };
 
-  //todo: remove mock functionality
-  const selectedJob = mockJobs.find((j) => j.jobId === selectedJobId) || null;
-  
-  //todo: remove mock functionality
-  const mockRecommendations = [
-    {
-      technician: mockTechnicians[0],
-      score: 95,
-      reasons: [
-        "Perfect skill match",
-        "Has required certifications",
-        "Available during shift",
-        "94% on-time rate",
-      ],
-    },
-    {
-      technician: mockTechnicians[2],
-      score: 92,
-      reasons: [
-        "Strong skill match",
-        "97% on-time rate",
-        "Finishes early typically",
-      ],
-    },
-  ];
-
-  //todo: remove mock functionality
-  const mockSlotRecommendation = {
-    slot: {
-      id: "1",
-      slotId: "SLOT-H1",
-      slotType: "Heavy Maintenance",
-      isOccupied: false,
-      currentJobId: null,
-    },
-    reasons: [
-      "Matches required slot type",
-      "Currently available",
-      "Optimal location",
-    ],
-  };
+  const selectedJob = jobs.find((j) => j.jobId === selectedJobId) || null;
 
   const priorityVariant = {
     CRITICAL: "destructive" as const,
@@ -121,14 +135,21 @@ export default function JobQueue() {
 
   const renderJobTable = (jobs: Job[], showActions: boolean = false) => {
     const allSelected = jobs.length > 0 && jobs.every((job) => selectedJobIds.has(job.id));
-    const someSelected = jobs.some((job) => selectedJobIds.has(job.id));
 
     return (
       <>
         {showActions && selectedJobIds.size > 0 && (
           <div className="mb-4 flex items-center gap-2">
-            <Button onClick={handleBulkApprove} data-testid="button-bulk-approve">
-              <Sparkles className="h-4 w-4 mr-2" />
+            <Button 
+              onClick={handleBulkApprove} 
+              data-testid="button-bulk-approve"
+              disabled={bulkAssignMutation.isPending}
+            >
+              {bulkAssignMutation.isPending ? (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4 mr-2" />
+              )}
               Approve Selected ({selectedJobIds.size})
             </Button>
             <Button
@@ -241,6 +262,14 @@ export default function JobQueue() {
     );
   };
 
+  if (isLoadingJobs) {
+    return (
+      <div className="flex items-center justify-center h-96">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -302,11 +331,40 @@ export default function JobQueue() {
         isOpen={showRecommendation}
         onClose={() => setShowRecommendation(false)}
         job={selectedJob}
-        recommendations={mockRecommendations}
-        slotRecommendation={mockSlotRecommendation}
-        onApprove={() => {
-          setShowRecommendation(false);
-          console.log('Job assigned');
+        recommendations={recommendation?.recommendations || []}
+        slotRecommendation={recommendation?.slotRecommendation || null}
+        isLoading={isLoadingRecommendation}
+        onApprove={async () => {
+          if (recommendation && selectedJob) {
+            const topRec = recommendation.recommendations[0];
+            const slot = recommendation.slotRecommendation;
+            
+            if (topRec && slot) {
+              try {
+                await apiRequest('POST', '/api/ai/assign', {
+                  jobId: selectedJob.jobId,
+                  technicianId: topRec.technician.id,
+                  slotId: slot.slot.id,
+                });
+                
+                queryClient.invalidateQueries({ queryKey: ['/api/jobs'] });
+                queryClient.invalidateQueries({ queryKey: ['/api/technicians'] });
+                queryClient.invalidateQueries({ queryKey: ['/api/slots'] });
+                
+                setShowRecommendation(false);
+                toast({
+                  title: "Job Assigned",
+                  description: `Job ${selectedJob.jobId} assigned to ${topRec.technician.name}`,
+                });
+              } catch (error) {
+                toast({
+                  title: "Error",
+                  description: "Failed to assign job",
+                  variant: "destructive",
+                });
+              }
+            }
+          }
         }}
       />
     </div>
