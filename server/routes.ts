@@ -4,8 +4,13 @@ import { storage } from "./storage";
 import { z } from "zod";
 import { insertJobSchema } from "@shared/schema";
 import { generateRecommendation, assignJob, runPreCheck } from "./aiEngine";
+import multer from "multer";
+import xlsx from "xlsx";
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  // Configure multer for file uploads
+  const upload = multer({ storage: multer.memoryStorage() });
+
   // ===== JOB ROUTES =====
   
   // Get all jobs
@@ -386,6 +391,83 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     } catch (error) {
       res.status(500).json({ error: "Failed to process bulk assignment" });
+    }
+  });
+
+  // ===== FILE UPLOAD ROUTES =====
+  
+  // Upload Excel file with jobs
+  app.post("/api/upload/excel", upload.single("file"), async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+      
+      // Parse Excel file
+      const workbook = xlsx.read(req.file.buffer, { type: "buffer" });
+      const sheetName = workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[sheetName];
+      
+      // Convert to JSON
+      const data = xlsx.utils.sheet_to_json(worksheet);
+      
+      const importedJobs = [];
+      const errors = [];
+      
+      // Process each row
+      for (let i = 0; i < data.length; i++) {
+        const row: any = data[i];
+        
+        try {
+          // Map Excel columns to job schema
+          const jobData = {
+            jobId: row.jobId || row.JobID || `EXCEL-${Date.now()}-${i}`,
+            jobType: row.jobType || row.JobType,
+            priority: row.priority || row.Priority || "MEDIUM",
+            requiredSkills: Array.isArray(row.requiredSkills) 
+              ? row.requiredSkills 
+              : (row.requiredSkills || row.RequiredSkills || "").split(",").map((s: string) => s.trim()).filter(Boolean),
+            requiredCertifications: Array.isArray(row.requiredCertifications)
+              ? row.requiredCertifications
+              : (row.requiredCertifications || row.RequiredCertifications || "").split(",").map((s: string) => s.trim()).filter(Boolean),
+            estimatedDuration: parseInt(row.estimatedDuration || row.EstimatedDuration || "0", 10),
+            requiredParts: Array.isArray(row.requiredParts)
+              ? row.requiredParts
+              : (row.requiredParts || row.RequiredParts || "").split(",").map((s: string) => s.trim()).filter(Boolean),
+            requiredSlotType: row.requiredSlotType || row.RequiredSlotType || "Light Maintenance",
+            description: row.description || row.Description || "",
+            status: row.status || row.Status || "READY",
+            assignedTechId: null,
+            assignedSlotId: null,
+            completedTime: null,
+          };
+          
+          // Validate using schema
+          const validatedJob = insertJobSchema.parse(jobData);
+          
+          // Create job in storage
+          const created = await storage.createJob(validatedJob);
+          importedJobs.push(created);
+        } catch (error: any) {
+          errors.push({
+            row: i + 1,
+            error: error.message || "Invalid data",
+            data: row,
+          });
+        }
+      }
+      
+      res.json({
+        success: errors.length === 0,
+        message: `Imported ${importedJobs.length} jobs, ${errors.length} errors`,
+        imported: importedJobs,
+        errors,
+      });
+    } catch (error: any) {
+      res.status(500).json({ 
+        error: "Failed to process Excel file",
+        details: error.message,
+      });
     }
   });
 
